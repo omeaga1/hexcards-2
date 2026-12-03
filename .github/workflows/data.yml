@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 355
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-retry.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
       RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
@@ -65,6 +65,10 @@ jobs:
         run: bash pipeline/data-release.sh save "${{ steps.patch.outputs.patch }}"
 
       - name: Build
+        # A whole patch of games (150k+ by its second week) doesn't fit in Node's default 4 GB heap.
+        # The runner has 16 GB; leave the rest for the OS and the tools around the build.
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
         run: |
           npx tsx pipeline/src/build.ts --patch "${{ steps.patch.outputs.patch }}" --out site/builds
           # The landing page and static files (riot.txt for Riot's product URL verification), with the
@@ -76,5 +80,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      # deploy-pages sometimes can't see the artifact uploaded a moment earlier ("No artifacts named
+      # github-pages were found"). Wait and try once more before failing the run.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy-retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
