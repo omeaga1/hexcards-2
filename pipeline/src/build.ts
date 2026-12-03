@@ -12,7 +12,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BRACKETS, ChampionBuilds, countRoles, publishedRunes, type Bracket, type ClientPerk, type GameRecord, type PerkStyle, type Position } from '@hexcards/data';
+import { BRACKETS, ChampionBuilds, countRoles, publishedRunes, type Bracket, type ClientPerk, type GameRecord, type PerkStyle, type Position, type Trait } from '@hexcards/data';
 import {
   ItemCatalog, buildTraitTable, buildVariants, countPicks, matchupTraits, swapCandidates, toBuildGame,
   type BuildGame, type DDragonItem, type SwapCandidate, type TraitTable,
@@ -49,12 +49,19 @@ const latest: { patch: string; generatedAt: string; brackets: Partial<Record<Bra
 /** Each champion and role's games ("champ:POSITION"), as build games tagged with their matchup's traits. */
 function groupGames(games: GameRecord[], traits: TraitTable): Map<string, BuildGame[]> {
   const groups = new Map<string, BuildGame[]>();
+  // There are only a few hundred possible trait combinations but ten players per game, so every
+  // player with the same combination shares one Set (they're only read) instead of holding their own.
+  const shared = new Map<string, Set<Trait>>();
+  const intern = (set: Set<Trait>) => {
+    const key = [...set].join(',');
+    return shared.get(key) ?? shared.set(key, set).get(key)!;
+  };
   for (const game of games) {
     for (const p of game.players) {
       const key = `${p.champ}:${p.pos}`;
       const allies = game.players.filter((o) => o.team === p.team && o !== p).map((o) => o.champ);
       const enemies = game.players.filter((o) => o.team !== p.team).map((o) => o.champ);
-      (groups.get(key) ?? groups.set(key, []).get(key)!).push(toBuildGame(p, items, matchupTraits(traits, allies, enemies)));
+      (groups.get(key) ?? groups.set(key, []).get(key)!).push(toBuildGame(p, items, intern(matchupTraits(traits, allies, enemies))));
     }
   }
   return groups;
