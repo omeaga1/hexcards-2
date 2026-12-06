@@ -272,7 +272,9 @@ function toGame(g: OpggGame): LcuGame {
   });
   return {
     gameId: opggGameNumber(g.id),
-    gameCreation: Date.parse(g.created_at),
+    // OP.GG's created_at is when the game ended (each one is later than the next game's start
+    // would allow otherwise); the client's gameCreation is when it began, so step back by its length.
+    gameCreation: Date.parse(g.created_at) - g.game_length_second * 1000,
     gameDuration: g.game_length_second,
     queueId: QUEUES[g.game_type] ?? -1,
     mapId: MAPS[g.game_map] ?? 0,

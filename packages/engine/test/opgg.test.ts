@@ -54,6 +54,15 @@ describe('OP.GG matches', () => {
     }
   });
 
+  it('dates each game from its start, like the client: OP.GG stamps the end', () => {
+    const first = games[0]!;
+    expect(first.gameCreation).toBe(Date.parse('2026-10-17T01:53:14+09:00') - 1011 * 1000);
+    // Started that way, no game overlaps the one after it.
+    for (let i = 1; i < games.length; i++) {
+      expect(games[i]!.gameCreation + games[i]!.gameDuration * 1000).toBeLessThanOrEqual(games[i - 1]!.gameCreation);
+    }
+  });
+
   it('feeds the same stats as the client does', () => {
     const lines = playerGames(games, me.puuid);
     expect(lines.length).toBeGreaterThan(0);
