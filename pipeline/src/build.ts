@@ -10,13 +10,14 @@
 // and <out>/latest.json listing the patch and each bracket's game count. Each bracket also gets
 // picks.json: per champion and role, wins with each team trait and against each lane opponent.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BRACKETS, ChampionBuilds, countRoles, publishedRunes, type Bracket, type ClientPerk, type GameRecord, type PerkStyle, type Position, type Trait } from '@hexcards/data';
 import {
   ItemCatalog, buildTraitTable, buildVariants, countPicks, matchupTraits, swapCandidates, toBuildGame,
   type BuildGame, type DDragonItem, type SwapCandidate, type TraitTable,
 } from '@hexcards/engine';
+import { readNdjson } from './ndjson.mjs';
 
 // "--name value" pairs. Values are taken whole, so a path with "--" in it survives.
 const args: Record<string, string | undefined> = {};
@@ -106,7 +107,8 @@ const byBracket = new Map<Bracket, GameRecord[]>();
 for (const bracket of BRACKETS) {
   const file = `pipeline/data/${patch}/${bracket}.ndjson`;
   if (!existsSync(file)) continue;
-  const games: GameRecord[] = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const games: GameRecord[] = [];
+  for await (const game of readNdjson(file)) games.push(game);
   // Games without a tier come from the first collector, which drew from the top of the ladder with
   // no cap per player. They lean on a few Challenger players, so they're left out.
   const tagged = games.filter((g) => g.tier);
