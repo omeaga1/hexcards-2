@@ -9,7 +9,8 @@
 // to pipeline/data/<patch>/<bracket>.ndjson as they arrive, so stopping partway never loses data,
 // and a rerun skips games already collected in any bracket.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readNdjson } from './ndjson.mjs';
 import { REGIONS, RiotClient, currentPatch, riotKeyFromEnv } from './riot.mjs';
 import { BRACKETS, RANKED_SOLO, bracketGroups, nextGroup, rejectReason, seedId, shuffle, tierGroup } from './games.mjs';
 
@@ -43,9 +44,7 @@ const groupCounts = Object.fromEntries(Object.keys(BRACKETS).map((b) => [b, {}])
 const seedCounts = new Map();
 for (const bracket of Object.keys(BRACKETS)) {
   if (!existsSync(fileFor(bracket))) continue;
-  for (const line of readFileSync(fileFor(bracket), 'utf8').split('\n')) {
-    if (!line) continue;
-    const record = JSON.parse(line);
+  for await (const record of readNdjson(fileFor(bracket))) {
     have.add(record.id);
     if (record.tier) {
       const group = tierGroup(record.tier);
