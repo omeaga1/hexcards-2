@@ -187,9 +187,15 @@ export function opggSource(call: OpggCall, region: Region): PlayerSource {
 
 // Both ----------------------------------------------------------------------------------------
 
-/** One game, from either source: same start (to the minute or two), same champion for this player. */
-const sameGame = (a: LcuGame, b: LcuGame) =>
-  Math.abs(a.gameCreation - b.gameCreation) < 150_000 && a.participants[0]?.championId === b.participants[0]?.championId;
+/**
+ * One game, seen by both sources. Neither shares Riot's game id (OP.GG uses its own), so match on
+ * what both report: this player's champion, the game's length to the second, and a start within a
+ * few minutes (the client stamps lobby creation, OP.GG the end; loading screens sit in between).
+ */
+export const sameGame = (a: LcuGame, b: LcuGame) =>
+  a.participants[0]?.championId === b.participants[0]?.championId
+  && Math.abs(a.gameDuration - b.gameDuration) <= 5
+  && Math.abs(a.gameCreation - b.gameCreation) < 5 * 60_000;
 
 /** The client and OP.GG name the same player with different PUUIDs; use one throughout. */
 function adopt(game: LcuGame, from: string, to: string): LcuGame {
@@ -203,7 +209,8 @@ function adopt(game: LcuGame, from: string, to: string): LcuGame {
  * fail without hiding the other.
  */
 export function combinedSource(web: PlayerSource, client: PlayerSource): PlayerSource {
-  interface Seen { web: LcuSummoner | null; client: LcuSummoner | null; webIds: Set<number> }
+  // webIds: games shown from OP.GG. twins: a client game's OP.GG copy, to fall back on.
+  interface Seen { web: LcuSummoner | null; client: LcuSummoner | null; webIds: Set<number>; twins: Map<number, number> }
   const seen = new Map<string, Seen>();
   const of = (player: LcuSummoner) => seen.get(player.puuid);
   return {
@@ -223,7 +230,7 @@ export function combinedSource(web: PlayerSource, client: PlayerSource): PlayerS
       const cs = c.status === 'fulfilled' ? c.value : null;
       // OP.GG's identity leads; the client's level and icon are the freshest.
       const player = ws ? { ...ws, ...(cs ? { summonerLevel: cs.summonerLevel, profileIconId: cs.profileIconId } : {}) } : cs!;
-      seen.set(player.puuid, { web: ws, client: cs, webIds: new Set() });
+      seen.set(player.puuid, { web: ws, client: cs, webIds: new Set(), twins: new Map() });
       return player;
     },
     async ranks(player) {
@@ -238,15 +245,29 @@ export function combinedSource(web: PlayerSource, client: PlayerSource): PlayerS
       const [w, c] = await Promise.allSettled([st.web ? web.history(st.web, 0) : Promise.resolve([]), fromClient()]);
       if (w.status === 'rejected' && c.status === 'rejected') throw w.reason;
       const webGames = w.status === 'fulfilled' ? w.value : [];
-      st.webIds = new Set(webGames.map((g) => g.gameId));
-      const clientGames = c.status === 'fulfilled' ? c.value.filter((g) => !webGames.some((x) => sameGame(x, g))) : [];
-      return [...webGames, ...clientGames].sort((a, b) => b.gameCreation - a.gameCreation);
+      const clientGames = c.status === 'fulfilled' ? c.value : [];
+      // A game both sources have shows once, as the client's copy: it has more (vision, full stats).
+      const twins = new Map<number, number>();
+      const left = [...webGames];
+      for (const g of clientGames) {
+        const i = left.findIndex((x) => sameGame(x, g));
+        if (i >= 0) twins.set(g.gameId, left.splice(i, 1)[0]!.gameId);
+      }
+      st.webIds = new Set(left.map((g) => g.gameId));
+      st.twins = twins;
+      return [...clientGames, ...left].sort((a, b) => b.gameCreation - a.gameCreation);
     },
     async game(player, gameId) {
       const st = of(player);
       if (st?.web && st.webIds.has(gameId)) return web.game(st.web, gameId);
       if (!st?.client) throw new PlayerLookupError('Couldn\'t load that game.');
-      return adopt(await client.game(st.client, gameId), st.client.puuid, player.puuid);
+      const twin = st.twins.get(gameId);
+      try {
+        return adopt(await client.game(st.client, gameId), st.client.puuid, player.puuid);
+      } catch (err) {
+        if (st.web && twin !== undefined) return web.game(st.web, twin);
+        throw err;
+      }
     },
   };
 }
