@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run dev -w @hexcards/desktop",
     "build": "npm run build -w @hexcards/desktop",
-    "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/tsconfig.json && tsc -p pipeline/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "arc:add": "node scripts/arc-add.mjs",
